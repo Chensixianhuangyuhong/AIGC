@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CNKI学术论文优化工具 (自定义API版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'cnki-blue': '#1e40af',
+                        'cnki-light': '#bfdbfe',
+                        'cnki-bg': '#f0f4f8',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', "Microsoft YaHei", sans-serif;
+            background-color: #f0f4f8;
+        }
+
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none; 
+            width: 100%; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #1e40af;
+            cursor: pointer;
+            margin-top: -7px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 2px;
+        }
+
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+
+        .output-box {
+            min-height: 200px;
+            max-height: 500px;
+            overflow-y: auto;
+            line-height: 1.8;
+        }
+        
+        /* Highlight changes */
+        .highlight-change {
+            color: #d93025;
+            font-weight: bold;
+            background-color: #ffeceb;
+            padding: 0 2px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen text-gray-800">
+
+    <div class="max-w-6xl mx-auto bg-white shadow-2xl rounded-2xl overflow-hidden container animate-fade-in">
+        
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-cnki-blue to-blue-800 text-white p-6 md:p-8">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div>
+                    <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight flex items-center gap-3">
+                        <i class="fa-solid fa-graduation-cap text-cnki-light"></i>
+                        学术论文优化助手
+                        <span class="text-xs md:text-sm bg-blue-600 px-2 py-1 rounded-full font-medium ml-2">自定义 API 版</span>
+                    </h1>
+                    <p class="text-blue-100 mt-2 text-sm md:text-base max-w-2xl">
+                        针对知网 (CNKI) 查重机制优化，支持扩写、降重及 AI 痕迹消除。兼容 OpenAI, DeepSeek, Google Gemini, ModelScope 等主流模型。
+                    </p>
+                </div>
+                <!-- Settings Toggle Button (Visible on Mobile mostly) -->
+                <button id="toggle-config-btn" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm font-medium transition backdrop-blur-sm border border-white/20">
+                    <i class="fa-solid fa-gear mr-2"></i>API 配置
+                </button>
+            </div>
+        </div>
+
+        <div class="p-6 md:p-8">
+            
+            <!-- Config Panel (Collapsible) -->
+            <div id="config-panel" class="mb-8 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden transition-all duration-300">
+                <div class="bg-gray-50 px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+                    <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-server text-cnki-blue"></i> API 连接配置
+                    </h3>
+                    <div id="toast-container" class="fixed top-4 right-4 z-50 pointer-events-none"></div>
+                </div>
+
+                <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Left Column: Presets & Basics -->
+                    <div class="space-y-5">
+                        <div class="space-y-2">
+                            <label class="block text-sm font-semibold text-gray-700">服务商预设</label>
+                            <div class="flex flex-wrap gap-2" id="preset-buttons">
+                                <button type="button" onclick="selectPreset('gemini')" id="btn-gemini" class="flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center">Gemini</button>
+                                <button type="button" onclick="selectPreset('openai')" id="btn-openai" class="flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center">OpenAI</button>
+                                <button type="button" onclick="selectPreset('deepseek')" id="btn-deepseek" class="flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center">DeepSeek</button>
+                                <button type="button" onclick="selectPreset('modelscope')" id="btn-modelscope" class="flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center text-purple-700 border-purple-200 bg-purple-50 hover:bg-purple-100">魔搭</button>
+                                <button type="button" onclick="selectPreset('custom')" id="btn-custom" class="flex-1 min-w-[60px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center">自定义</button>
+                            </div>
+                            <input type="hidden" id="config-type" value="gemini">
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="block text-sm font-semibold text-gray-700">配置名称 <span class="text-red-500">*</span></label>
+                            <input type="text" id="config-name" class="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-cnki-blue focus:border-cnki-blue outline-none transition" placeholder="例如：我的 DeepSeek 配置">
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="block text-sm font-semibold text-gray-700">API 地址 (Base URL) <span class="text-red-500">*</span></label>
+                            <input type="text" id="config-url" class="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-cnki-blue focus:border-cnki-blue outline-none transition" placeholder="https://api.openai.com/v1/chat/completions">
+                            <p class="text-xs text-gray-400 mt-1">
+                                <i class="fa-solid fa-circle-info mr-1"></i>兼容 OpenAI 的接口会自动补全 <code class="bg-gray-100 px-1 rounded">/chat/completions</code>。
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Model & Keys -->
+                    <div class="space-y-5">
+                         <div class="space-y-2">
+                            <label class="block text-sm font-semibold text-gray-700">API Key <span class="text-red-500">*</span></label>
+                            <div class="flex relative">
+                                <input type="password" id="config-key" class="w-full pl-4 pr-20 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-cnki-blue focus:border-cnki-blue outline-none transition" placeholder="sk-...">
+                                <button type="button" id="toggle-key-btn" class="absolute right-2 top-1.5 px-3 py-0.5 text-xs text-gray-500 hover:text-cnki-blue font-medium bg-gray-100 rounded border border-gray-200">显示</button>
+                            </div>
+                            <p class="text-xs text-gray-400">Key 仅保存在您的浏览器本地缓存中。</p>
+                        </div>
+
+                        <div class="flex gap-4">
+                            <div class="flex-1 space-y-2">
+                                <label class="block text-sm font-semibold text-gray-700">模型名称 (Model) <span class="text-red-500">*</span></label>
+                                <div class="flex gap-2">
+                                    <input type="text" id="config-model" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-cnki-blue focus:border-cnki-blue outline-none transition" placeholder="gpt-4o">
+                                    <button type="button" id="fetch-models-btn" class="px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 hover:bg-gray-100 text-gray-600 text-sm whitespace-nowrap transition" title="尝试从 API 获取可用模型列表">
+                                        <i class="fa-solid fa-cloud-arrow-down mr-1"></i>获取
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="w-1/3 space-y-2">
+                                <label class="block text-sm font-semibold text-gray-700">Max Tokens</label>
+                                <input type="number" id="config-max-tokens" placeholder="默认" class="w-full px-2 py-2 border border-gray-300 rounded-lg text-sm text-center focus:ring-2 focus:ring-cnki-blue outline-none">
+                                <p class="text-[10px] text-gray-400 text-center">留空使用默认</p>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                             <div class="flex justify-between">
+                                <label class="block text-sm font-semibold text-gray-700">随机性 (Temperature)</label>
+                                <span id="temp-display" class="text-sm font-mono text-cnki-blue font-bold">0.7</span>
+                            </div>
+                            <input type="range" id="config-temp-slider" min="0" max="2" step="0.1" value="0.7">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Config Actions -->
+                <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex justify-end gap-3">
+                    <button type="button" id="test-conn-btn" class="px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 transition shadow-sm">
+                        <i class="fa-solid fa-plug mr-1"></i> 测试连接
+                    </button>
+                    <button type="button" id="save-config-btn" class="px-6 py-2 bg-gray-800 text-white text-sm font-medium rounded-lg hover:bg-gray-900 transition shadow-sm">
+                        <i class="fa-regular fa-floppy-disk mr-1"></i> 保存配置
+                    </button>
+                </div>
+            </div>
+
+            <form id="rewriterForm">
+                <!-- Text Input -->
+                <div class="mb-8">
+                    <label for="input-text" class="block text-lg font-bold text-gray-800 mb-2 flex justify-between items-end">
+                        <span><i class="fa-regular fa-file-lines mr-2 text-cnki-blue"></i>论文段落输入</span>
+                        <span class="text-xs font-normal text-gray-500">当前字数: <span id="char-count" class="font-mono">0</span> / 2000</span>
+                    </label>
+                    <div class="relative">
+                        <textarea
+                            id="input-text"
+                            rows="8"
+                            maxlength="2000"
+                            class="w-full p-4 border-2 border-gray-200 rounded-xl focus:border-cnki-blue focus:ring-4 focus:ring-cnki-blue/10 transition duration-200 resize-y text-gray-700 text-base leading-relaxed custom-scrollbar"
+                            placeholder="请粘贴您的论文段落（建议注明学科领域，如‘计算机视觉’）。&#10;我们将自动识别并应用领域特定的学术表达习惯。"
+                            required
+                        ></textarea>
+                    </div>
+                </div>
+
+                <!-- Functions -->
+                <div class="mb-8 bg-blue-50/50 rounded-xl border border-blue-100 p-6">
+                    <p class="text-base font-bold text-gray-800 mb-4 flex items-center">
+                        <i class="fa-solid fa-sliders mr-2 text-cnki-blue"></i>选择优化功能 (可多选)
+                    </p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <label class="relative group cursor-pointer">
+                            <input type="checkbox" name="function" value="扩写" class="peer sr-only">
+                            <div class="p-4 bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-blue-300 peer-checked:border-cnki-blue peer-checked:bg-blue-50 peer-checked:text-cnki-blue transition flex flex-col items-center text-center h-full justify-center">
+                                <i class="fa-solid fa-arrow-up-right-dots text-xl mb-2 text-gray-400 peer-checked:text-cnki-blue group-hover:text-blue-500"></i>
+                                <span class="font-bold text-sm">学术扩写</span>
+                                <span class="text-xs text-gray-500 mt-1 peer-checked:text-blue-600">增加细节/论据 (1.5x)</span>
+                            </div>
+                        </label>
+
+                        <label class="relative group cursor-pointer">
+                            <input type="checkbox" name="function" value="缩写" class="peer sr-only">
+                            <div class="p-4 bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-blue-300 peer-checked:border-cnki-blue peer-checked:bg-blue-50 peer-checked:text-cnki-blue transition flex flex-col items-center text-center h-full justify-center">
+                                <i class="fa-solid fa-compress text-xl mb-2 text-gray-400 peer-checked:text-cnki-blue group-hover:text-blue-500"></i>
+                                <span class="font-bold text-sm">精炼缩写</span>
+                                <span class="text-xs text-gray-500 mt-1 peer-checked:text-blue-600">提炼核心 (0.6x)</span>
+                            </div>
+                        </label>
+
+                        <label class="relative group cursor-pointer">
+                            <input type="checkbox" name="function" value="降重" class="peer sr-only" checked>
+                            <div class="p-4 bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-blue-300 peer-checked:border-cnki-blue peer-checked:bg-blue-50 peer-checked:text-cnki-blue transition flex flex-col items-center text-center h-full justify-center">
+                                <i class="fa-solid fa-shield-halved text-xl mb-2 text-gray-400 peer-checked:text-cnki-blue group-hover:text-blue-500"></i>
+                                <span class="font-bold text-sm">CNKI 降重</span>
+                                <span class="text-xs text-gray-500 mt-1 peer-checked:text-blue-600">规避13字连续重复</span>
+                            </div>
+                        </label>
+
+                        <label class="relative group cursor-pointer">
+                            <input type="checkbox" name="function" value="降AI痕迹" class="peer sr-only">
+                            <div class="p-4 bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md hover:border-blue-300 peer-checked:border-cnki-blue peer-checked:bg-blue-50 peer-checked:text-cnki-blue transition flex flex-col items-center text-center h-full justify-center">
+                                <i class="fa-solid fa-robot text-xl mb-2 text-gray-400 peer-checked:text-cnki-blue group-hover:text-blue-500"></i>
+                                <span class="font-bold text-sm">去 AI 痕迹</span>
+                                <span class="text-xs text-gray-500 mt-1 peer-checked:text-blue-600">增加困惑度/人类化</span>
+                            </div>
+                        </label>
+                    </div>
+                    <div id="function-warning" class="mt-3 text-sm text-red-500 hidden flex items-center">
+                        <i class="fa-solid fa-circle-exclamation mr-2"></i> 请至少选择一项功能。
+                    </div>
+                </div>
+
+                <button type="submit" id="generate-btn" class="w-full py-4 bg-cnki-blue hover:bg-blue-800 text-white font-bold text-xl rounded-xl shadow-lg hover:shadow-xl transform active:scale-[0.99] transition duration-200 flex items-center justify-center gap-3">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> 开始优化
+                </button>
+            </form>
+
+            <!-- Loading State -->
+            <div id="loading-indicator" class="hidden mt-10 text-center py-10 bg-gray-50 rounded-xl border border-gray-200">
+                <div class="inline-block animate-spin rounded-full h-10 w-10 border-4 border-cnki-blue border-t-transparent mb-4"></div>
+                <h3 class="text-lg font-semibold text-gray-700">正在调用大模型进行学术改写...</h3>
+                <p class="text-gray-500 text-sm mt-2">分析句法结构 · 替换同义词汇 · 调整语序逻辑</p>
+            </div>
+            
+            <!-- Error State -->
+            <div id="error-message" class="hidden mt-6 p-4 bg-red-50 border-l-4 border-red-500 text-red-700 rounded-r-lg flex items-start">
+                <i class="fa-solid fa-triangle-exclamation mt-1 mr-3"></i>
+                <div>
+                    <h4 class="font-bold">发生错误</h4>
+                    <p id="error-text" class="text-sm mt-1"></p>
+                </div>
+            </div>
+
+            <!-- Output Area -->
+            <div id="output-area" class="mt-12 hidden animate-fade-in">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-square-check text-green-600"></i> 优化结果
+                    </h2>
+                    <div class="flex gap-2">
+                         <button onclick="copyResult()" class="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-medium transition flex items-center">
+                            <i class="fa-regular fa-copy mr-2"></i> 复制结果
+                        </button>
+                        <button id="iterate-btn" class="px-4 py-2 bg-cnki-blue hover:bg-blue-800 text-white rounded-lg text-sm font-medium transition flex items-center">
+                            <i class="fa-solid fa-rotate-right mr-2"></i> 再次优化
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Comparison View -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-gray-50 p-1 rounded-xl border border-gray-200 shadow-inner flex flex-col h-full">
+                        <div class="px-4 py-2 border-b border-gray-200 bg-gray-100 rounded-t-lg font-semibold text-gray-600 text-sm uppercase tracking-wider">原文</div>
+                        <div id="original-text-display" class="output-box p-4 text-gray-600 whitespace-pre-wrap font-serif custom-scrollbar flex-grow"></div>
+                    </div>
+                    <div class="bg-green-50/50 p-1 rounded-xl border border-green-200 shadow-sm flex flex-col h-full relative">
+                        <div class="px-4 py-2 border-b border-green-200 bg-green-100/50 rounded-t-lg font-semibold text-green-800 text-sm uppercase tracking-wider flex justify-between">
+                            <span>修改后</span>
+                            <span class="text-xs text-green-700 normal-case bg-green-200 px-2 py-0.5 rounded-full">红色高亮为改动处</span>
+                        </div>
+                        <div id="rewritten-text-display" class="output-box p-4 text-gray-800 whitespace-pre-wrap font-serif custom-scrollbar flex-grow"></div>
+                    </div>
+                </div>
+
+                <!-- Analysis Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Report Card -->
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition">
+                        <h4 class="text-lg font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                            <i class="fa-solid fa-magnifying-glass-chart mr-2 text-cnki-blue"></i> 模拟知网报告
+                        </h4>
+                        <div id="simulation-report" class="space-y-3"></div>
+                        <p class="text-xs text-gray-400 mt-4 italic">* 此结果为 AI 模拟预估，仅供参考，不代表真实知网查重结果。</p>
+                    </div>
+
+                    <!-- Modification Strategy -->
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition">
+                        <h4 class="text-lg font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                            <i class="fa-solid fa-lightbulb mr-2 text-yellow-500"></i> 修改策略说明
+                        </h4>
+                        <div id="modification-explanation" class="text-sm text-gray-600 leading-relaxed custom-scrollbar max-h-40 overflow-y-auto"></div>
+                    </div>
+
+                    <!-- Suggestions -->
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition md:col-span-2">
+                        <h4 class="text-lg font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                            <i class="fa-solid fa-pen-nib mr-2 text-purple-500"></i> 写作建议
+                        </h4>
+                        <ul id="writing-suggestions" class="list-disc list-inside text-sm text-gray-700 space-y-2 columns-1 md:columns-2 gap-8"></ul>
+                    </div>
+                </div>
+
+                <!-- Sources (if expanded) -->
+                <div id="sources-container" class="mt-6 bg-gray-50 p-5 rounded-xl border border-gray-200 hidden">
+                    <h4 class="text-sm font-bold text-gray-600 mb-2">推荐引用来源</h4>
+                    <div id="citation-sources" class="text-sm text-gray-500 italic"></div>
+                </div>
+
+            </div>
+        </div>
+        
+        <div class="bg-gray-50 text-center py-4 border-t border-gray-200 text-xs text-gray-400">
+             © 2025 学术论文优化助手 | 本工具不保存任何用户数据
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration & State ---
+        const PRESETS = {
+            gemini: {
+                name: "Google Gemini 默认配置",
+                type: 'gemini',
+                url: `https://generativelanguage.googleapis.com/v1beta/models/`, 
+                model: 'gemini-2.5-flash-preview-09-2025',
+                key: '',
+                maxTokens: 8192,
+                temp: 0.7
+            },
+            openai: {
+                name: "OpenAI 官方配置",
+                type: 'openai',
+                url: 'https://api.openai.com/v1/chat/completions',
+                model: 'gpt-4o',
+                key: '',
+                maxTokens: 4000,
+                temp: 0.7
+            },
+            deepseek: {
+                name: "DeepSeek 深度求索",
+                type: 'openai', 
+                url: 'https://api.deepseek.com/chat/completions',
+                model: 'deepseek-chat',
+                key: '',
+                maxTokens: 4000,
+                temp: 0.6
+            },
+            modelscope: {
+                name: "ModelScope 魔搭",
+                type: 'openai', 
+                // Updated URL to include chat/completions directly
+                url: 'https://api-inference.modelscope.cn/v1/chat/completions',
+                // Updated Model ID to a widely supported one to avoid "no provider supported" error
+                model: 'Qwen/Qwen2.5-Coder-32B-Instruct',
+                key: '',
+                maxTokens: 4000,
+                temp: 0.7
+            },
+            custom: {
+                name: "自定义配置",
+                type: 'openai',
+                url: '',
+                model: '',
+                key: '',
+                maxTokens: 4000,
+                temp: 0.7
+            }
+        };
+
+        const els = {
+            panel: document.getElementById('config-panel'),
+            toggleBtn: document.getElementById('toggle-config-btn'),
+            name: document.getElementById('config-name'),
+            type: document.getElementById('config-type'),
+            url: document.getElementById('config-url'),
+            model: document.getElementById('config-model'),
+            key: document.getElementById('config-key'),
+            maxTokens: document.getElementById('config-max-tokens'),
+            tempSlider: document.getElementById('config-temp-slider'),
+            tempDisplay: document.getElementById('temp-display'),
+            toggleKeyBtn: document.getElementById('toggle-key-btn'),
+            fetchModelsBtn: document.getElementById('fetch-models-btn'),
+            charCount: document.getElementById('char-count'),
+            inputText: document.getElementById('input-text')
+        };
+
+        // --- Logic ---
+
+        // 1. Initialize
+        function init() {
+            loadSavedConfig();
+            
+            // Character counter
+            els.inputText.addEventListener('input', () => {
+                els.charCount.textContent = els.inputText.value.length;
+                if(els.inputText.value.length > 2000) {
+                    els.charCount.classList.add('text-red-500');
+                } else {
+                    els.charCount.classList.remove('text-red-500');
+                }
+            });
+
+            // Toggle Config Panel
+            let isConfigOpen = true;
+            els.toggleBtn.addEventListener('click', () => {
+                isConfigOpen = !isConfigOpen;
+                if(isConfigOpen) {
+                    els.panel.classList.remove('h-0', 'opacity-0', 'mb-0');
+                    els.panel.classList.add('mb-8', 'opacity-100');
+                    els.panel.style.height = 'auto';
+                } else {
+                    els.panel.classList.add('h-0', 'opacity-0', 'mb-0');
+                    els.panel.classList.remove('mb-8', 'opacity-100');
+                    els.panel.style.height = '0';
+                }
+            });
+
+            // Slider update
+            els.tempSlider.addEventListener('input', (e) => {
+                els.tempDisplay.textContent = e.target.value;
+            });
+
+            // Key toggle
+            els.toggleKeyBtn.addEventListener('click', () => {
+                if(els.key.type === 'password') {
+                    els.key.type = 'text';
+                    els.toggleKeyBtn.textContent = '隐藏';
+                } else {
+                    els.key.type = 'password';
+                    els.toggleKeyBtn.textContent = '显示';
+                }
+            });
+        }
+
+        // 2. Preset Selection
+        window.selectPreset = function(presetKey) {
+            // UI Highlight
+            document.querySelectorAll('#preset-buttons button').forEach(btn => {
+                btn.className = "flex-1 min-w-[60px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center bg-white text-gray-700 border-gray-200 hover:bg-gray-50";
+            });
+            const activeBtn = document.getElementById(`btn-${presetKey}`);
+            if(activeBtn) {
+                // Keep specific style for ModelScope if active
+                if(presetKey === 'modelscope') {
+                     activeBtn.className = "flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center bg-purple-700 text-white border-purple-700 shadow-md";
+                } else {
+                     activeBtn.className = "flex-1 min-w-[80px] px-3 py-2 text-sm border rounded-lg transition font-medium text-center bg-cnki-blue text-white border-cnki-blue shadow-md";
+                }
+            }
+
+            // Fill Data
+            const preset = PRESETS[presetKey];
+            if (!preset) return;
+
+            els.type.value = preset.type;
+            
+            // Don't overwrite URL if custom and already has value
+            if (presetKey === 'custom' && els.url.value) return;
+
+            els.name.value = preset.name;
+            els.url.value = preset.url;
+            els.model.value = preset.model;
+            
+            // Handle Key Placeholder
+            if (presetKey === 'gemini') {
+                 els.key.placeholder = "需要 Google API Key";
+                 if(els.key.value === '') els.key.value = ''; 
+            } else if (presetKey === 'modelscope') {
+                 els.key.placeholder = "请输入 ModelScope Access Token";
+                 if(els.key.value === '') els.key.value = '';
+            } else if (presetKey !== 'custom') {
+                 els.key.placeholder = `请输入 ${presetKey} API Key`;
+                 if(els.key.value === '') els.key.value = '';
+            }
+
+            // Advanced settings
+            if(preset.maxTokens) els.maxTokens.value = preset.maxTokens;
+            if(preset.temp) {
+                els.tempSlider.value = preset.temp;
+                els.tempDisplay.textContent = preset.temp;
+            }
+        };
+
+        // 3. Storage
+        function loadSavedConfig() {
+            try {
+                const saved = localStorage.getItem('cnki_rewriter_config');
+                let currentPreset = 'gemini';
+
+                if (saved) {
+                    const config = JSON.parse(saved);
+                    els.name.value = config.name || '';
+                    els.type.value = config.type || 'openai';
+                    els.url.value = config.url || '';
+                    els.key.value = config.key || '';
+                    els.model.value = config.model || '';
+                    // Handle empty or 0 maxTokens
+                    if(config.maxTokens) els.maxTokens.value = config.maxTokens;
+                    else els.maxTokens.value = '';
+                    
+                    els.tempSlider.value = config.temp || 0.7;
+                    els.tempDisplay.textContent = config.temp || 0.7;
+
+                    // Simple Heuristic for active button
+                    if (config.url.includes('google')) currentPreset = 'gemini';
+                    else if (config.url.includes('openai')) currentPreset = 'openai';
+                    else if (config.url.includes('deepseek')) currentPreset = 'deepseek';
+                    else if (config.url.includes('modelscope')) currentPreset = 'modelscope';
+                    else currentPreset = 'custom';
+                }
+                selectPreset(currentPreset);
+            } catch (e) {
+                console.warn("Config load failed", e);
+                selectPreset('gemini');
+            }
+        }
+
+        function saveConfig() {
+            const config = {
+                name: els.name.value,
+                type: els.type.value,
+                url: els.url.value,
+                // --- FIX: Trim Key to remove accidental spaces ---
+                key: els.key.value.trim(),
+                model: els.model.value,
+                // Handle empty string for maxTokens
+                maxTokens: els.maxTokens.value ? parseInt(els.maxTokens.value) : undefined,
+                temp: parseFloat(els.tempSlider.value)
+            };
+            localStorage.setItem('cnki_rewriter_config', JSON.stringify(config));
+            return config;
+        }
+
+        // 4. API & Generation
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colorClass = type === 'success' ? 'bg-green-100 text-green-800 border-green-200' : 'bg-red-100 text-red-800 border-red-200';
+            const icon = type === 'success' ? '<i class="fa-solid fa-check"></i>' : '<i class="fa-solid fa-xmark"></i>';
+            
+            toast.className = `mb-2 px-4 py-2 rounded-lg shadow-lg border flex items-center gap-2 text-sm font-medium transition-all duration-300 transform translate-y-0 opacity-100 ${colorClass}`;
+            toast.innerHTML = `${icon} ${message}`;
+            
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        async function retryFetch(url, options, maxRetries = 1) {
+             let attempt = 0;
+            while (attempt <= maxRetries) {
+                try {
+                    const response = await fetch(url, options);
+                    
+                    const errText = await response.text();
+                    let errMsg = `Status ${response.status}`;
+                    let errDetail = "";
+                    
+                    try {
+                        const errJson = JSON.parse(errText);
+                        // Try to find the most relevant error message
+                        if (errJson.error) {
+                             if (typeof errJson.error === 'string') errDetail = errJson.error;
+                             else if (errJson.error.message) errDetail = errJson.error.message;
+                             else errDetail = JSON.stringify(errJson.error);
+                        } else if (errJson.errors && errJson.errors.message) {
+                             // --- FIX for ModelScope error structure ---
+                             errDetail = errJson.errors.message;
+                        } else if (errJson.message) {
+                             errDetail = errJson.message;
+                        }
+                    } catch(e) { 
+                        // If not JSON, use the raw text but limit length
+                        errDetail = errText; 
+                    }
+                    
+                    // Fallback if detail is still empty but we have an error status
+                    if (!errDetail && !response.ok) {
+                        errDetail = errText.substring(0, 300);
+                    }
+
+                    // --- FIX: Detailed 404 Handling ---
+                    if (response.status === 404) {
+                        if (url.endsWith('/models')) {
+                             throw new Error("该服务商可能不支持自动获取模型列表 (404)，请尝试手动输入模型名称。");
+                        } else {
+                             throw new Error(`404 Not Found (API 地址错误): ${errDetail || "请检查 URL 是否包含了正确的路径 (如 /v1/chat/completions)"}`);
+                        }
+                    }
+
+                    // --- FIX: Detailed 401 Handling with Server Message ---
+                    if (response.status === 401) {
+                         const baseMsg = "401 Unauthorized (鉴权失败)";
+                         const tipMsg = "请检查 API Key 是否正确（不要有多余空格），或该 Key 是否有权限调用当前模型。";
+                         throw new Error(`${baseMsg}: ${errDetail || tipMsg}`);
+                    }
+                    
+                    if (!response.ok) {
+                        // Include the detailed error text from the server (e.g., validation error)
+                        throw new Error(`API Request Failed (${response.status}): ${errDetail || errMsg}`);
+                    }
+                    
+                    // Re-package success response to be consumable again
+                    return new Response(errText, {
+                        status: response.status,
+                        statusText: response.statusText,
+                        headers: response.headers
+                    });
+
+                } catch (error) {
+                    if (attempt >= maxRetries) throw error;
+                    attempt++;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+            }
+        }
+
+        function buildApiRequest(config, userQuery, systemPrompt) {
+            let url = config.url.trim().replace(/\/$/, ''); // Remove trailing slash first
+            let headers = { 'Content-Type': 'application/json' };
+            let body = {};
+            const finalKey = config.key;
+
+            if (config.type === 'gemini') {
+                const modelName = config.model.trim();
+                
+                // Robust URL Construction for Gemini
+                if (url.includes('generativelanguage.googleapis.com') && !url.includes('/models')) {
+                    if (url.endsWith('/v1beta') || url.endsWith('/v1')) {
+                        url += '/models';
+                    } else {
+                        // Assume base root was provided
+                        url += '/v1beta/models';
+                    }
+                }
+                
+                url = `${url}/${modelName}:generateContent`;
+                
+                if (!url.includes('key=') && finalKey) url = `${url}?key=${finalKey}`;
+                
+                body = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] }
+                };
+                
+                // Gemini optional configs
+                const genConfig = { responseMimeType: "application/json" };
+                if (config.maxTokens && !isNaN(config.maxTokens)) genConfig.maxOutputTokens = config.maxTokens;
+                if (config.temp !== undefined && !isNaN(config.temp)) genConfig.temperature = config.temp;
+                body.generationConfig = genConfig;
+
+            } else {
+                // OpenAI / Custom logic
+                
+                // --- FIX: Auto-append /chat/completions logic ---
+                // 1. If URL ends in /v1, definitely append
+                if (url.endsWith('/v1')) {
+                    url += '/chat/completions';
+                }
+                // 2. If URL doesn't look like a full path (doesn't have chat/completions or generate), append.
+                else if (!url.includes('chat/completions') && !url.includes('generate')) {
+                     // Safe bet: if it contains 'modelscope' or 'openai' or 'deepseek' and lacks endpoint
+                     if (url.includes('modelscope') || url.includes('openai') || url.includes('deepseek')) {
+                         url += '/chat/completions';
+                     }
+                }
+                
+                if (finalKey) headers['Authorization'] = `Bearer ${finalKey}`;
+                
+                // --- FIX for 400 Bad Request ---
+                // Construct basic body first
+                body = {
+                    model: config.model,
+                    messages: [
+                        { role: "system", content: systemPrompt },
+                        { role: "user", content: userQuery }
+                    ]
+                };
+                
+                // Only add optional parameters if they are valid values
+                // Many models return 400 if you send "max_tokens": NaN or an invalid value
+                if (config.maxTokens && !isNaN(config.maxTokens)) {
+                    body.max_tokens = config.maxTokens;
+                }
+                if (config.temp !== undefined && !isNaN(config.temp)) {
+                    body.temperature = config.temp;
+                }
+            }
+            return { url, options: { method: 'POST', headers, body: JSON.stringify(body) } };
+        }
+
+        // Fetch Models Feature
+        els.fetchModelsBtn.addEventListener('click', async () => {
+            const btn = els.fetchModelsBtn;
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            btn.disabled = true;
+
+            try {
+                const config = saveConfig();
+                let fetchUrl = '';
+                let headers = {};
+
+                // Determine URL for models endpoint
+                if (config.type === 'gemini') {
+                    let baseUrl = config.url.trim().replace(/\/$/, '');
+                    if(baseUrl.includes('/models')) {
+                         fetchUrl = baseUrl.split('/models')[0] + '/models';
+                    } else if (baseUrl.includes('googleapis.com') && !baseUrl.includes('v1')) {
+                        fetchUrl = 'https://generativelanguage.googleapis.com/v1beta/models';
+                    } else {
+                        fetchUrl = baseUrl + '/models';
+                    }
+                    if (config.key) fetchUrl += `?key=${config.key}`;
+                } else {
+                    let baseUrl = config.url.trim().replace(/\/$/, '');
+                    if (baseUrl.endsWith('/chat/completions')) {
+                        fetchUrl = baseUrl.replace('/chat/completions', '/models');
+                    } else {
+                        fetchUrl = baseUrl + '/models';
+                    }
+                    if (config.key) headers['Authorization'] = `Bearer ${config.key}`;
+                }
+
+                console.log("Fetching models from:", fetchUrl);
+
+                const response = await fetch(fetchUrl, { headers });
+                
+                // Specific error handling for ModelScope or others that return 404 for /models
+                if (response.status === 404) {
+                    throw new Error("该服务商似乎不支持 /models 端点，请直接输入模型名称。");
+                }
+                
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                
+                const data = await response.json();
+                let models = [];
+
+                if (data.models) models = data.models; // Gemini
+                else if (data.data) models = data.data; // OpenAI
+
+                if (models.length > 0) {
+                    const modelIds = models.map(m => {
+                         if(typeof m === 'string') return m;
+                         return m.id || m.name;
+                    }).filter(id => id).slice(0, 10); 
+
+                    if(modelIds.length > 0) {
+                         const selected = prompt(`发现以下模型 (前10个):\n${modelIds.join('\n')}\n\n请输入要使用的模型名称:`, modelIds[0]);
+                         if(selected) els.model.value = selected;
+                    } else {
+                        alert("获取到了数据但无法解析模型名称。");
+                    }
+                } else {
+                    alert("未发现可用模型列表。");
+                }
+
+            } catch (e) {
+                // If fetching models fails, it's not critical. Just inform the user.
+                alert(`无法自动获取模型列表 (${e.message})。\n\n这通常不影响核心功能，请手动输入模型名称 (如 Qwen/Qwen2.5-Coder-32B-Instruct) 继续使用。`);
+            } finally {
+                btn.innerHTML = originalHtml;
+                btn.disabled = false;
+            }
+        });
+
+        // Save & Test buttons
+        document.getElementById('save-config-btn').addEventListener('click', () => {
+            saveConfig();
+            showToast("配置已保存");
+        });
+
+        document.getElementById('test-conn-btn').addEventListener('click', async () => {
+            const btn = document.getElementById('test-conn-btn');
+            const originalHTML = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> 测试中';
+            btn.disabled = true;
+
+            try {
+                const config = saveConfig();
+                if (!config.key) throw new Error("请输入 API Key");
+                const { url, options } = buildApiRequest(config, "Hi", "You are a test bot. Respond JSON: {\"status\":\"ok\"}");
+                await retryFetch(url, options, 0);
+                showToast("连接成功");
+            } catch(e) {
+                alert(`连接失败:\n${e.message}`);
+            } finally {
+                btn.innerHTML = originalHTML;
+                btn.disabled = false;
+            }
+        });
+
+        // Main Generation Logic
+        document.getElementById('rewriterForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const config = saveConfig();
+            
+            // Validations
+            if (!config.url.startsWith('http')) return alert("API 地址无效 (需以 http 开头)");
+            if (!config.key) {
+                 if(!confirm("未输入 API Key，请求极大概率失败。是否继续？")) return;
+            }
+
+            const originalText = els.inputText.value.trim();
+            const functions = Array.from(document.querySelectorAll('input[name="function"]:checked')).map(cb => cb.value);
+            
+            const outputArea = document.getElementById('output-area');
+            const loadingIndicator = document.getElementById('loading-indicator');
+            const errorMessage = document.getElementById('error-message');
+            const errorText = document.getElementById('error-text');
+
+            errorMessage.classList.add('hidden');
+            if (!originalText) return alert("请输入文本");
+            if (functions.length === 0) {
+                document.getElementById('function-warning').classList.remove('hidden');
+                return;
+            } else {
+                document.getElementById('function-warning').classList.add('hidden');
+            }
+
+            // Start Processing
+            outputArea.classList.add('hidden');
+            loadingIndicator.classList.remove('hidden');
+            // Auto collapse config to save space
+            els.panel.classList.add('h-0', 'opacity-0', 'mb-0');
+            els.panel.classList.remove('mb-8', 'opacity-100');
+            els.panel.style.height = '0';
+
+            try {
+                const systemPrompt = `
+                    你是一位资深的中国知网（CNKI）学术论文优化专家。
+                    
+                    **你的任务**：
+                    根据用户选择的功能 [${functions.join(', ')}]，对用户提供的论文段落进行学术级重写。
+                    
+                    **核心原则**：
+                    1. **学术性**：使用规范的学术词汇、被动语态和客观陈述。
+                    2. **降重逻辑**：同义词替换、句式重组（主动转被动、倒装等）、语序调整，彻底打破原句结构，但保持原意不变。避免连续13个字符与原文相同。
+                    3. **深度去AI痕迹 (AIGC消除)**：
+                       - **提高句式多样性**：交替使用长句和短句，增加主动句、被动句、疑问句和感叹句，避免过于规则和单调的句式。
+                       - **优化词汇多样性**：避免频繁重复相同短语或词汇，替换常见的高频用词，适度引入同义词和近义表达。
+                       - **提高困惑度(Perplexity)**：适当引入少见的词汇或短语，避免过于常规、预测性强的语言表达。适当使用具有个人风格或专业领域独有的术语。
+                       - **增强突发性(Burstiness)**：刻意在文本中创造语气和语调上的变化，不要保持过于一致和平稳的语言风格。
+                       - **减少连接词的机械使用**：避免机械地使用如“首先”、“其次”、“再次”、“然而”等连接词，尽量使逻辑连接更自然、灵活。
+                       - **增加语义复杂性**：适当使用隐喻、类比和修辞手法，使文本更贴近人类自然写作习惯。
+                       - **调整词汇频率分布**：避免反复使用相同的短语或习惯性用语，尤其是典型的AI偏好用语（如“深入探讨”、“不容忽视”等）。
+                       - **调整可读性水平**：避免内容过于简单或过于复杂，保持适中可读性；穿插使用简单与复杂句式。
+                    4. **格式要求**：必须返回纯 JSON 格式。
+
+                    **JSON 返回结构**：
+                    {
+                        "rewrittenText": "纯文本的改写后内容",
+                        "comparisonText": "HTML格式字符串。在改写后的文本中，将与原文主要差异点用 <span class='highlight-change'>内容</span> 包裹。用于前端展示。",
+                        "explanation": "简要说明你使用了哪些具体技巧（如：名词化处理、句式倒装）",
+                        "simulationReport": { 
+                            "similarity": "估算相似度 (如 12%)", 
+                            "aiTrace": "AI痕迹评估 (高/中/低)", 
+                            "continuous11CharRepeats": "是否通过 (通过/未通过)" 
+                        },
+                        "writingSuggestions": ["3条后续优化建议"],
+                        "citationSources": ["如果使用了扩写功能，列出2个相关的真实或模拟的参考文献格式"]
+                    }
+                `;
+                const userQuery = `待优化文本：\n${originalText}\n\n请严格按JSON格式输出。`;
+
+                const { url, options } = buildApiRequest(config, userQuery, systemPrompt);
+                const response = await retryFetch(url, options);
+                const result = await response.json();
+
+                let jsonStr = "";
+                // Extract content based on provider structure
+                if (config.type === 'gemini') {
+                    jsonStr = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                } else {
+                    jsonStr = result.choices?.[0]?.message?.content;
+                }
+
+                if (!jsonStr) throw new Error("API 返回内容为空，请检查 Key 或模型名称");
+
+                // Clean Markdown code blocks if present
+                jsonStr = jsonStr.replace(/```json/g, "").replace(/```/g, "").trim();
+                
+                let data;
+                try {
+                    data = JSON.parse(jsonStr);
+                } catch (parseError) {
+                    console.error("JSON Parse Error", jsonStr);
+                    throw new Error("模型返回的不是有效的 JSON 格式，请重试。");
+                }
+
+                // Render Results
+                document.getElementById('original-text-display').textContent = originalText;
+                document.getElementById('rewritten-text-display').innerHTML = data.comparisonText || data.rewrittenText;
+                
+                const report = data.simulationReport || {};
+                const reportHtml = `
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="p-2 bg-gray-50 rounded border border-gray-100">
+                            <div class="text-xs text-gray-500">预估相似度</div>
+                            <div class="font-bold ${parseInt(report.similarity) > 20 ? 'text-red-600' : 'text-green-600'} text-lg">${report.similarity || 'N/A'}</div>
+                        </div>
+                        <div class="p-2 bg-gray-50 rounded border border-gray-100">
+                            <div class="text-xs text-gray-500">AI 痕迹</div>
+                            <div class="font-bold ${report.aiTrace === '高' ? 'text-red-600' : 'text-green-600'} text-lg">${report.aiTrace || 'N/A'}</div>
+                        </div>
+                        <div class="p-2 bg-gray-50 rounded border border-gray-100">
+                            <div class="text-xs text-gray-500">13字连重检测</div>
+                            <div class="font-bold text-green-600 text-lg">${report.continuous11CharRepeats || '通过'}</div>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('simulation-report').innerHTML = reportHtml;
+                
+                document.getElementById('modification-explanation').textContent = data.explanation || "无详细说明";
+                
+                const suggestionsHtml = (data.writingSuggestions || []).map(s => `<li>${s}</li>`).join('');
+                document.getElementById('writing-suggestions').innerHTML = suggestionsHtml || "<li>暂无建议</li>";
+
+                // Handle sources
+                const sourcesContainer = document.getElementById('sources-container');
+                if (data.citationSources && data.citationSources.length > 0) {
+                    sourcesContainer.classList.remove('hidden');
+                    document.getElementById('citation-sources').innerHTML = data.citationSources.map(s => `<p class="mb-1">source: ${s}</p>`).join('');
+                } else {
+                    sourcesContainer.classList.add('hidden');
+                }
+
+                outputArea.classList.remove('hidden');
+                // Scroll to result
+                outputArea.scrollIntoView({ behavior: 'smooth' });
+
+            } catch (error) {
+                console.error(error);
+                let msg = error.message;
+                if(msg.includes('403')) msg += " (权限不足，请检查 API Key)";
+                if(msg.includes('404')) msg += " (API 地址错误)";
+                errorText.textContent = msg;
+                errorMessage.classList.remove('hidden');
+            } finally {
+                loadingIndicator.classList.add('hidden');
+            }
+        });
+
+        // 5. Utilities
+        function copyResult() {
+            const text = document.getElementById('rewritten-text-display').textContent; // Get raw text, not HTML
+            navigator.clipboard.writeText(text).then(() => {
+                showToast("已复制到剪贴板");
+            }).catch(() => {
+                showToast("复制失败", "error");
+            });
+        }
+
+        document.getElementById('iterate-btn').addEventListener('click', () => {
+            // Move rewritten text to input for next round
+            els.inputText.value = document.getElementById('rewritten-text-display').textContent;
+            els.charCount.textContent = els.inputText.value.length;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            document.getElementById('output-area').classList.add('hidden');
+            
+            // Re-open config just in case
+            if(els.panel.classList.contains('h-0')) {
+                els.toggleBtn.click();
+            }
+        });
+
+        // Run
+        init();
+
+    </script>
+</body>
+</html>
